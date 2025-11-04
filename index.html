@@ -1,0 +1,570 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Offline Jaw Animator — Full (Rotation + Translation)</title>
+<style>
+:root{--bg:#071226;--card:#09172a;--muted:#9aa4b2;--accent1:#7c5cff;--accent2:#4fe0c1}
+html,body{height:100%;margin:0;font-family:Inter,system-ui,Arial;background:linear-gradient(180deg,#071226,#071c2b);color:#e6eef6}
+.container{max-width:1000px;margin:18px auto;padding:16px;border-radius:14px;background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.03);position:relative}
+.header{display:flex;gap:12px;align-items:center}
+.logo{width:56px;height:56px;border-radius:10px;background:linear-gradient(135deg,var(--accent1),var(--accent2));display:flex;align-items:center;justify-content:center;font-weight:700;color:white;font-size:24px}
+h1{margin:0;font-size:18px}
+.lead{margin:6px 0 0;color:var(--muted);font-size:13px}
+.grid{display:grid;grid-template-columns:1fr 420px;gap:14px;margin-top:16px}
+.card{background:var(--card);padding:14px;border-radius:12px}
+label{display:block;margin-top:10px;font-size:13px;color:#dce9ff}
+input[type=text],input[type=file],select,input[type=number],button{width:100%;padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,0.03);background:transparent;color:inherit}
+.row{display:flex;gap:10px}
+.col{flex:1}
+button.primary{background:linear-gradient(90deg,var(--accent1),var(--accent2));color:white;border:0;padding:10px;border-radius:10px;font-weight:700;cursor:pointer}
+button:disabled{opacity:0.5;cursor:not-allowed}
+.preview{height:420px;border-radius:10px;background:#071828;border:1px solid rgba(255,255,255,0.03);display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden}
+canvas#previewCanvas{width:100%;height:100%;display:block}
+.meta{display:flex;justify-content:space-between;align-items:center;margin-top:8px;color:var(--muted);font-size:13px}
+.small{font-size:12px;color:var(--muted)}
+.footer{margin-top:10px;color:var(--muted);font-size:13px}
+#unlockOverlay{position:absolute;inset:0;background:rgba(0,0,0,0.72);color:#fff;display:flex;align-items:center;justify-content:center;font-size:16px;z-index:10;cursor:pointer}
+@media(max-width:920px){ .grid{grid-template-columns:1fr} .preview{height:300px} }
+</style>
+</head>
+<body>
+<div id="unlockOverlay">Click anywhere to enable audio</div>
+
+<div class="container">
+  <div class="header">
+    <div class="logo">J</div>
+    <div>
+      <h1>Offline Jaw Animator — Full</h1>
+      <div class="lead">GLB + WAV/MP3 → animated GLB. Manual audio/animation durations, rotation & translation, fixed Y/Z, working sliders.</div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <label>1) GLB model (self-contained)</label>
+      <input id="glbFile" type="file" accept=".glb,model/gltf-binary" />
+
+      <label>2) Audio file (WAV or MP3)</label>
+      <input id="wavFile" type="file" accept=".wav,.mp3,audio/wav,audio/mpeg" />
+
+      <div class="row" style="margin-top:8px">
+        <div class="col">
+          <label>Audio Duration (sec) — optional override</label>
+          <input id="audioDuration" type="number" step="0.01" placeholder="leave empty to use decoded duration" />
+        </div>
+        <div class="col">
+          <label>Animation Duration (sec) — optional</label>
+          <input id="animDuration" type="number" step="0.01" placeholder="leave empty to use audio duration" />
+        </div>
+      </div>
+
+      <label>3) Jaw node / bone name (exact)</label>
+      <input id="jawName" type="text" placeholder="e.g. Jaw, jawBone, Bone.003" />
+
+      <div class="row" style="margin-top:12px">
+        <div class="col">
+          <label>Animation mode</label>
+          <select id="animMode">
+            <option value="rotation" selected>Rotation (hinge)</option>
+            <option value="translation">Translation (slide)</option>
+          </select>
+        </div>
+        <div class="col">
+          <label>Invert</label>
+          <select id="invert"><option value="0">No</option><option value="1">Yes</option></select>
+        </div>
+      </div>
+
+      <div id="rotControls" style="margin-top:8px">
+        <div class="row">
+          <div class="col"><label>Axis</label><select id="rotAxis"><option value="X">X</option><option value="Y">Y</option><option value="Z" selected>Z</option></select></div>
+          <div class="col"><label>Closed (deg)</label><input id="closedDeg" type="number" value="0" /></div>
+          <div class="col"><label>Open (deg)</label><input id="openDeg" type="number" value="-30" /></div>
+        </div>
+      </div>
+
+      <div id="transControls" style="display:none;margin-top:8px">
+        <div class="row">
+          <div class="col"><label>Axis</label><select id="transAxis"><option value="X" selected>X</option><option value="Y">Y</option><option value="Z">Z</option></select></div>
+          <div class="col"><label>Closed (units)</label><input id="closedPos" type="number" step="0.001" value="0" /></div>
+          <div class="col"><label>Open (units)</label><input id="openPos" type="number" step="0.001" value="0.05" /></div>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <div class="col"><label>Fixed Y (units)</label><input id="fixedY" type="number" step="0.001" value="0" /></div>
+          <div class="col"><label>Fixed Z (units)</label><input id="fixedZ" type="number" step="0.001" value="0" /></div>
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:12px">
+        <div><label>FPS: <span id="fpsVal">30</span></label><input id="fps" type="range" min="10" max="60" value="30"/></div>
+        <div><label>Sensitivity: <span id="sensVal">1.0</span></label><input id="sensitivity" type="range" min="0.2" max="3" step="0.1" value="1.0"/></div>
+        <div><label>Smoothing (ms): <span id="smVal">30</span></label><input id="smoothing" type="range" min="0" max="300" value="30"/></div>
+        <div><label>Threshold: <span id="thVal">0.02</span></label><input id="threshold" type="range" min="0" max="0.2" step="0.005" value="0.02"/></div>
+      </div>
+
+      <div style="display:flex;gap:8px;margin-top:12px">
+        <button id="generateBtn" class="primary" disabled>Generate & Download GLB</button>
+        <button id="previewBtn" disabled>Preview Only</button>
+      </div>
+
+      <div class="footer">Tip: use PCM 16-bit mono WAV for best fidelity; if browser decodes wrong, use Audio Duration override.</div>
+    </div>
+
+    <div class="card">
+      <div class="preview"><canvas id="previewCanvas"></canvas></div>
+      <div class="meta"><div class="small" id="status">Ready</div><div class="small" id="duration"></div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  // ---------- AudioContext unlock ----------
+  let audioCtx = null;
+  const unlockOverlay = document.getElementById('unlockOverlay');
+  const enableButtons = () => {
+    document.getElementById('generateBtn').disabled = false;
+    document.getElementById('previewBtn').disabled = false;
+    if (unlockOverlay) unlockOverlay.remove();
+  };
+  const unlockAudio = async () => {
+    if (audioCtx) return;
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    await audioCtx.resume();
+    enableButtons();
+    console.log('AudioContext unlocked');
+  };
+  document.body.addEventListener('click', unlockAudio, {once:true});
+  if (unlockOverlay) unlockOverlay.addEventListener('click', unlockAudio);
+
+  // ---------- UI refs ----------
+  const els = {
+    glbFile: document.getElementById('glbFile'),
+    wavFile: document.getElementById('wavFile'),
+    audioDuration: document.getElementById('audioDuration'),
+    animDuration: document.getElementById('animDuration'),
+    jawName: document.getElementById('jawName'),
+    animMode: document.getElementById('animMode'),
+    rotControls: document.getElementById('rotControls'),
+    transControls: document.getElementById('transControls'),
+    rotAxis: document.getElementById('rotAxis'),
+    transAxis: document.getElementById('transAxis'),
+    closedDeg: document.getElementById('closedDeg'),
+    openDeg: document.getElementById('openDeg'),
+    closedPos: document.getElementById('closedPos'),
+    openPos: document.getElementById('openPos'),
+    fixedY: document.getElementById('fixedY'),
+    fixedZ: document.getElementById('fixedZ'),
+    invert: document.getElementById('invert'),
+    fps: document.getElementById('fps'), fpsVal: document.getElementById('fpsVal'),
+    sensitivity: document.getElementById('sensitivity'), sensVal: document.getElementById('sensVal'),
+    smoothing: document.getElementById('smoothing'), smVal: document.getElementById('smVal'),
+    threshold: document.getElementById('threshold'), thVal: document.getElementById('thVal'),
+    generateBtn: document.getElementById('generateBtn'),
+    previewBtn: document.getElementById('previewBtn'),
+    status: document.getElementById('status'),
+    duration: document.getElementById('duration')
+  };
+
+  // slider labels
+  ['fps','sensitivity','smoothing','threshold'].forEach(id => {
+    els[id].oninput = () => els[id+'Val'].textContent = els[id].value;
+  });
+
+  // mode toggle
+  els.animMode.onchange = () => {
+    const isRot = els.animMode.value === 'rotation';
+    els.rotControls.style.display = isRot ? 'block' : 'none';
+    els.transControls.style.display = isRot ? 'none' : 'block';
+  };
+  els.animMode.onchange();
+
+  // canvas
+  const canvas = document.getElementById('previewCanvas');
+  const ctx = canvas.getContext('2d');
+  function resize() {
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = canvas.clientWidth * dpr;
+    canvas.height = canvas.clientHeight * dpr;
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+  }
+  window.addEventListener('resize', resize); resize();
+
+  // read audio file and decode
+  async function readAudio(file) {
+    if (!audioCtx) throw new Error('Audio not unlocked');
+    const ab = await file.arrayBuffer();
+    return await audioCtx.decodeAudioData(ab.slice(0));
+  }
+
+  // compute envelope and map to animation duration
+  function computeEnvelopeFromAudio(audioBuffer, fps, smoothMs, threshold, sens, userAudioDuration, userAnimDuration) {
+    const sr = audioBuffer.sampleRate;
+    const data = audioBuffer.getChannelData(0);
+    const realAudioDur = audioBuffer.duration;
+    const audioDurUsed = (userAudioDuration && Number(userAudioDuration) > 0) ? Number(userAudioDuration) : realAudioDur;
+    const animDur = (userAnimDuration && Number(userAnimDuration) > 0) ? Number(userAnimDuration) : audioDurUsed;
+
+    // compute audio-frame RMS (audio-side frames)
+    const audioFrameCount = Math.max(1, Math.ceil(audioDurUsed * fps));
+    const rmsAudio = new Float32Array(audioFrameCount);
+    const totalSamplesForAudioDur = Math.min(Math.floor(audioDurUsed * sr), data.length);
+
+    for (let i = 0; i < audioFrameCount; i++) {
+      const s0 = Math.floor((i / audioFrameCount) * totalSamplesForAudioDur);
+      const s1 = Math.floor(((i+1) / audioFrameCount) * totalSamplesForAudioDur);
+      let sum = 0, count = 0;
+      for (let s = s0; s < s1 && s < data.length; s++) { sum += data[s]*data[s]; count++; }
+      rmsAudio[i] = count > 0 ? Math.sqrt(sum / count) : 0;
+    }
+
+    // normalize and apply sensitivity & threshold
+    let maxv = 0; for (let v of rmsAudio) if (v > maxv) maxv = v; maxv = maxv || 1;
+    for (let i = 0; i < rmsAudio.length; i++) {
+      let v = (rmsAudio[i] / maxv) * sens;
+      v = v < threshold ? 0 : (v > 1 ? 1 : v);
+      rmsAudio[i] = v;
+    }
+
+    // rhubarb-like shaping
+    for (let i = 0; i < rmsAudio.length; i++) rmsAudio[i] = Math.pow(rmsAudio[i], 1.3);
+
+    // smoothing (exponential)
+    if (smoothMs > 0) {
+      const tau = smoothMs / 1000, dt = 1 / fps, alpha = dt / (tau + dt);
+      let s = rmsAudio[0];
+      for (let i = 0; i < rmsAudio.length; i++) { s = s + alpha * (rmsAudio[i] - s); rmsAudio[i] = s; }
+    }
+
+    // build animation frames (may stretch/compress to animDur)
+    const animFrameCount = Math.max(1, Math.ceil(animDur * fps));
+    const times = new Float32Array(animFrameCount);
+    if (animFrameCount === 1) times[0] = 0;
+    else {
+      for (let i=0;i<animFrameCount;i++) times[i] = (i/(animFrameCount-1))*animDur;
+    }
+
+    // map audio RMS to animation frames (interpolated)
+    const rmsAnim = new Float32Array(animFrameCount);
+    const audioLastIndex = Math.max(0, rmsAudio.length - 1);
+    for (let i=0;i<animFrameCount;i++) {
+      const t = times[i];
+      const pos = (audioDurUsed > 0) ? (t / audioDurUsed) * audioLastIndex : 0;
+      const i0 = Math.floor(pos), i1 = Math.min(audioLastIndex, i0+1);
+      const f = pos - i0;
+      const v0 = rmsAudio[Math.max(0, Math.min(audioLastIndex, i0))] || 0;
+      const v1 = rmsAudio[Math.max(0, Math.min(audioLastIndex, i1))] || 0;
+      rmsAnim[i] = v0 + (v1 - v0)*f;
+    }
+
+    return { times, rms: rmsAnim, audioDurUsed, animDur, fps };
+  }
+
+  // keyframe generators
+  function rotationKeyframes(rms, times, closedDeg, openDeg, axis, invert) {
+    const n = rms.length;
+    const q = new Float32Array(n*4);
+    const closed = closedDeg * Math.PI / 180;
+    const range = (openDeg - closedDeg) * Math.PI / 180;
+    const sign = invert ? -1 : 1;
+    for (let i=0;i<n;i++){
+      const rad = closed + range * rms[i];
+      const a = rad * sign;
+      const s = Math.sin(a/2), c = Math.cos(a/2);
+      let x=0,y=0,z=0;
+      if(axis==='X') x=s; else if(axis==='Y') y=s; else z=s;
+      q[i*4+0]=x; q[i*4+1]=y; q[i*4+2]=z; q[i*4+3]=c;
+    }
+    return { times, quaternions: q };
+  }
+
+  function translationKeyframes(rms, times, closedPos, openPos, axis, invert, fixedY=0, fixedZ=0) {
+    const n = rms.length;
+    const p = new Float32Array(n*3);
+    const closed = parseFloat(closedPos);
+    const range = parseFloat(openPos) - closed;
+    const sign = invert ? -1 : 1;
+    for (let i=0;i<n;i++){
+      const v = closed + range * rms[i];
+      const val = v * sign;
+      let x=0,y=fixedY,z=fixedZ;
+      if(axis==='X') x=val;
+      else if(axis==='Y') y=val;
+      else z=val;
+      p[i*3+0]=x; p[i*3+1]=y; p[i*3+2]=z;
+    }
+    return { times, positions: p };
+  }
+
+  // GLB parse / merge / build
+  function parseGLB(ab) {
+    const dv = new DataView(ab);
+    if (dv.getUint32(0,true) !== 0x46546C67) throw new Error('Not a GLB');
+    if (dv.getUint32(4,true) !== 2) throw new Error('GLB v2 only');
+    let ptr = 12, json = null, bin = null;
+    const totalLen = dv.getUint32(8,true);
+    while (ptr < totalLen) {
+      const len = dv.getUint32(ptr,true); ptr += 4;
+      const type = dv.getUint32(ptr,true); ptr += 4;
+      if (type === 0x4E4F534A) json = JSON.parse(new TextDecoder().decode(new Uint8Array(ab, ptr, len)));
+      else if (type === 0x004E4942) bin = new Uint8Array(ab, ptr, len);
+      ptr += len;
+    }
+    if (!json) throw new Error('GLB has no JSON chunk');
+    return { json, bin: bin || new Uint8Array(0) };
+  }
+
+  function pad4(n){ return (4 - (n % 4)) % 4; }
+
+  function mergeRotation(jsonOrig, binOrig, nodeIdx, timesF32, quatF32, animDuration) {
+    const json = JSON.parse(JSON.stringify(jsonOrig));
+    const bin = binOrig;
+    const origLen = bin.byteLength;
+
+    const tBytes = timesF32.byteLength, tPad = pad4(tBytes), tOff = origLen;
+    const qBytes = quatF32.byteLength, qPad = pad4(qBytes), qOff = origLen + tBytes + tPad;
+    const newLen = origLen + tBytes + tPad + qBytes + qPad;
+    const newBin = new Uint8Array(newLen);
+    newBin.set(bin,0);
+    newBin.set(new Uint8Array(timesF32.buffer,timesF32.byteOffset,tBytes), tOff);
+    if (tPad) newBin.fill(0, tOff + tBytes, tOff + tBytes + tPad);
+    newBin.set(new Uint8Array(quatF32.buffer, quatF32.byteOffset, qBytes), qOff);
+    if (qPad) newBin.fill(0, qOff + qBytes, qOff + qBytes + qPad);
+
+    json.buffers = [{ byteLength: newLen }];
+    json.bufferViews = json.bufferViews || [];
+    const tBV = json.bufferViews.length; json.bufferViews.push({ buffer:0, byteOffset:tOff, byteLength:tBytes });
+    const qBV = json.bufferViews.length; json.bufferViews.push({ buffer:0, byteOffset:qOff, byteLength:qBytes });
+
+    json.accessors = json.accessors || [];
+    const tAcc = json.accessors.length;
+    json.accessors.push({
+      bufferView: tBV,
+      componentType: 5126,
+      count: timesF32.length,
+      type: "SCALAR",
+      min: [0],
+      max: [Number(animDuration || timesF32[timesF32.length-1])]
+    });
+    const qAcc = json.accessors.length;
+    json.accessors.push({
+      bufferView: qBV,
+      componentType: 5126,
+      count: quatF32.length / 4,
+      type: "VEC4"
+    });
+
+    json.animations = json.animations || [];
+    json.animations.push({
+      name: "jaw_rotation",
+      samplers: [{ input: tAcc, output: qAcc, interpolation: "LINEAR" }],
+      channels: [{ sampler: 0, target: { node: nodeIdx, path: "rotation" } }]
+    });
+
+    return { json, bin: newBin };
+  }
+
+  function mergeTranslation(jsonOrig, binOrig, nodeIdx, timesF32, posF32, animDuration) {
+    const json = JSON.parse(JSON.stringify(jsonOrig));
+    const bin = binOrig;
+    const origLen = bin.byteLength;
+
+    const tBytes = timesF32.byteLength, tPad = pad4(tBytes), tOff = origLen;
+    const pBytes = posF32.byteLength, pPad = pad4(pBytes), pOff = origLen + tBytes + tPad;
+    const newLen = origLen + tBytes + tPad + pBytes + pPad;
+    const newBin = new Uint8Array(newLen);
+    newBin.set(bin,0);
+    newBin.set(new Uint8Array(timesF32.buffer,timesF32.byteOffset,tBytes), tOff);
+    if (tPad) newBin.fill(0, tOff + tBytes, tOff + tBytes + tPad);
+    newBin.set(new Uint8Array(posF32.buffer,posF32.byteOffset,pBytes), pOff);
+    if (pPad) newBin.fill(0, pOff + pBytes, pOff + pBytes + pPad);
+
+    json.buffers = [{ byteLength: newLen }];
+    json.bufferViews = json.bufferViews || [];
+    const tBV = json.bufferViews.length; json.bufferViews.push({ buffer:0, byteOffset:tOff, byteLength:tBytes });
+    const pBV = json.bufferViews.length; json.bufferViews.push({ buffer:0, byteOffset:pOff, byteLength:pBytes });
+
+    json.accessors = json.accessors || [];
+    const tAcc = json.accessors.length;
+    json.accessors.push({
+      bufferView: tBV,
+      componentType: 5126,
+      count: timesF32.length,
+      type: "SCALAR",
+      min: [0],
+      max: [Number(animDuration || timesF32[timesF32.length-1])]
+    });
+    const pAcc = json.accessors.length;
+    json.accessors.push({
+      bufferView: pBV,
+      componentType: 5126,
+      count: posF32.length / 3,
+      type: "VEC3"
+    });
+
+    json.animations = json.animations || [];
+    json.animations.push({
+      name: "jaw_translation",
+      samplers: [{ input: tAcc, output: pAcc, interpolation: "LINEAR" }],
+      channels: [{ sampler: 0, target: { node: nodeIdx, path: "translation" } }]
+    });
+
+    return { json, bin: newBin };
+  }
+
+  function buildGLB(jsonObj, binUint8) {
+    const enc = new TextEncoder();
+    let jsonTxt = JSON.stringify(jsonObj);
+    let jsonB = enc.encode(jsonTxt);
+    const jPad = pad4(jsonB.length);
+    if (jPad) { const tmp = new Uint8Array(jsonB.length + jPad); tmp.set(jsonB); tmp.fill(0x20, jsonB.length); jsonB = tmp; }
+    const jsonLen = jsonB.length;
+    const binLen = binUint8.byteLength;
+    const bPad = pad4(binLen);
+    const total = 12 + 8 + jsonLen + 8 + binLen + bPad;
+    const buf = new ArrayBuffer(total);
+    const dv = new DataView(buf);
+    let p = 0;
+    dv.setUint32(p, 0x46546C67, true); p += 4;
+    dv.setUint32(p, 2, true); p += 4;
+    dv.setUint32(p, total, true); p += 4;
+    dv.setUint32(p, jsonLen, true); p += 4;
+    dv.setUint32(p, 0x4E4F534A, true); p += 4;
+    new Uint8Array(buf, p, jsonLen).set(jsonB); p += jsonLen;
+    dv.setUint32(p, binLen, true); p += 4;
+    dv.setUint32(p, 0x004E4942, true); p += 4;
+    new Uint8Array(buf, p, binLen).set(binUint8); p += binLen;
+    if (bPad) new Uint8Array(buf, p, bPad).fill(0x20);
+    return new Blob([buf], { type: 'model/gltf-binary' });
+  }
+
+  // preview
+  let animId = null;
+  function preview(times, data, mode, axis, animDur) {
+    if (animId) cancelAnimationFrame(animId);
+    let start = performance.now();
+    const duration = Math.max(0.0001, (animDur || times[times.length-1]));
+    let idx = 0;
+    const draw = () => {
+      const now = ((performance.now() - start)/1000) % duration;
+      // adjust idx
+      while (idx < times.length - 1 && times[idx+1] <= now) idx++;
+      while (idx > 0 && times[idx] > now) idx--;
+      let value = 0;
+      if (mode === 'rotation') {
+        const q = data.quaternions;
+        const qx = q[idx*4+0], qy = q[idx*4+1], qz = q[idx*4+2], qw = q[idx*4+3];
+        value = 2 * Math.atan2((axis==='X'?qx:(axis==='Y'?qy:qz)), qw);
+      } else {
+        const p = data.positions;
+        value = axis==='X'?p[idx*3+0]:(axis==='Y'?p[idx*3+1]:p[idx*3+2]);
+      }
+
+      const w = canvas.clientWidth, h = canvas.clientHeight;
+      ctx.clearRect(0,0,w,h);
+      ctx.fillStyle='#071828'; ctx.fillRect(0,0,w,h);
+      const cx = w/2, cy = h/2-20, r = Math.min(w,h)*0.22;
+      ctx.fillStyle='#9aa7b6'; ctx.beginPath(); ctx.arc(cx,cy,r,0,Math.PI*2); ctx.fill();
+      const pivotY = cy + r*0.3;
+      ctx.save(); ctx.translate(cx, pivotY);
+      if (mode === 'rotation') ctx.rotate(value);
+      else ctx.translate(value*800,0);
+      ctx.fillStyle='#d8dbe1'; ctx.fillRect(-r*0.8,6,r*1.6,r*0.45);
+      ctx.restore();
+
+      animId = requestAnimationFrame(draw);
+    };
+    animId = requestAnimationFrame(draw);
+  }
+
+  // main
+  async function process(isPreviewOnly) {
+    try {
+      if (!audioCtx) throw new Error('Click to unlock audio first');
+      const glbFile = els.glbFile.files[0];
+      const audioFile = els.wavFile.files[0];
+      if (!glbFile || !audioFile) throw new Error('Upload both GLB and audio');
+      const jawName = els.jawName.value.trim();
+      if (!jawName) throw new Error('Enter jaw node/bone name');
+
+      els.status.textContent = 'Reading files…';
+      const glbAB = await glbFile.arrayBuffer();
+      const { json: origJson, bin: origBin } = parseGLB(glbAB);
+      const audio = await readAudio(audioFile);
+
+      // show decoded duration
+      els.duration.textContent = `Decoded audio: ${audio.duration.toFixed(3)} s`;
+      console.log('Decoded audio duration:', audio.duration);
+
+      const userAudioDuration = parseFloat(els.audioDuration.value);
+      const userAnimDuration = parseFloat(els.animDuration.value);
+
+      // compute envelope
+      els.status.textContent = 'Computing envelope…';
+      const fps = +els.fps.value;
+      const smoothMs = +els.smoothing.value;
+      const threshold = +els.threshold.value;
+      const sens = +els.sensitivity.value;
+
+      const env = computeEnvelopeFromAudio(audio, fps, smoothMs, threshold, sens, userAudioDuration, userAnimDuration);
+      console.log('Envelope computed:', env);
+
+      // generate keyframes
+      const mode = els.animMode.value;
+      const invert = els.invert.value === '1';
+      let keyframes;
+      if (mode === 'rotation') {
+        keyframes = rotationKeyframes(env.rms, env.times, +els.closedDeg.value, +els.openDeg.value, els.rotAxis.value, invert);
+      } else {
+        keyframes = translationKeyframes(env.rms, env.times, els.closedPos.value, els.openPos.value, els.transAxis.value, invert, +els.fixedY.value, +els.fixedZ.value);
+      }
+
+      // preview
+      preview(keyframes.times, mode==='rotation' ? { quaternions: keyframes.quaternions } : { positions: keyframes.positions }, mode, mode==='rotation'?els.rotAxis.value:els.transAxis.value, env.animDur);
+
+      if (isPreviewOnly) {
+        els.status.textContent = 'Preview ready';
+        return;
+      }
+
+      // find node
+      let nodeIdx = origJson.nodes.findIndex(n => n?.name === jawName);
+      if (nodeIdx === -1) {
+        const low = jawName.toLowerCase();
+        nodeIdx = origJson.nodes.findIndex(n => typeof n?.name === 'string' && n.name.toLowerCase() === low);
+      }
+      if (nodeIdx === -1) throw new Error('Node not found: ' + jawName);
+
+      els.status.textContent = 'Merging animation into GLB…';
+      const timesF32 = keyframes.times;
+      let merged;
+      if (mode === 'rotation') merged = mergeRotation(origJson, origBin, nodeIdx, timesF32, keyframes.quaternions, env.animDur);
+      else merged = mergeTranslation(origJson, origBin, nodeIdx, timesF32, keyframes.positions, env.animDur);
+
+      // export
+      const blob = buildGLB(merged.json, merged.bin);
+      const fname = `animated_${glbFile.name.replace(/\.[^/.]+$/,'')}_${Date.now()}.glb`;
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = fname;
+      a.click();
+      URL.revokeObjectURL(a.href);
+
+      els.status.textContent = `Downloaded: ${fname}`;
+    } catch (e) {
+      console.error(e);
+      alert('Error: ' + (e && e.message ? e.message : e));
+      els.status.textContent = 'Error';
+    }
+  }
+
+  // buttons
+  els.generateBtn.onclick = () => { els.generateBtn.disabled = true; setTimeout(()=>process(false).finally(()=>els.generateBtn.disabled=false), 50); };
+  els.previewBtn.onclick = () => { els.previewBtn.disabled = true; setTimeout(()=>process(true).finally(()=>els.previewBtn.disabled=false), 50); };
+
+})();
+</script>
+</body>
+</html>
